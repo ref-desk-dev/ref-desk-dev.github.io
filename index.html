@@ -92,6 +92,17 @@
         <div id="source-filters" class="source-filters" aria-label="出典で絞り込み"></div>
       </section>
 
+      <section class="source-section" aria-labelledby="elements-title">
+        <h2 id="elements-title">要素で探す</h2>
+        <div id="element-filters" class="source-filters" role="group" aria-labelledby="elements-title"></div>
+      </section>
+
+      <section class="source-section" aria-labelledby="tags-title">
+        <h2 id="tags-title">タグから探す</h2>
+        <div id="tag-filters" class="tag-filters" role="group" aria-labelledby="tags-title"></div>
+        <p id="tag-filters-empty" class="tag-filters-empty" hidden>タグを付けた資料がまだありません。</p>
+      </section>
+
       <section class="collection" aria-labelledby="collection-title">
         <div class="collection-toolbar">
           <div class="collection-heading"><h2 id="collection-title">すべての資料</h2><span id="result-count" aria-live="polite"></span></div>
@@ -101,7 +112,6 @@
             <label class="select-wrap"><span class="visually-hidden">並び替え</span><select id="sort"><option value="newest">追加が新しい順</option><option value="oldest">追加が古い順</option><option value="title">タイトル順</option></select></label>
           </div>
         </div>
-        <div class="preset-tags" id="tag-filters" aria-label="拡張機能のタグで絞り込み"></div>
         <p class="status" id="status" role="status" hidden></p>
         <div id="cards" class="cards"></div>
         <div id="empty-state" class="empty" hidden>
@@ -117,8 +127,8 @@
   <dialog id="editor" aria-labelledby="editor-title">
     <form id="reference-form">
       <header class="dialog-heading"><h2 id="editor-title">資料を追加</h2><button type="button" class="icon-button" data-close="editor" aria-label="閉じる">×</button></header>
-      <label class="field">元のリンク <span class="required">必須</span><input name="url" type="url" required placeholder="https://…" maxlength="4096" autofocus></label>
-      <p class="field-hint" id="source-hint">URLから出典を判別します。</p>
+      <label class="field">元のリンク<input name="url" type="url" placeholder="https://…" maxlength="4096" autofocus></label>
+      <p class="field-hint" id="source-hint">リンクがない場合は、タイトルを入力してください。</p>
       <details class="analysis-tools" id="analysis-tools">
         <summary>資料を読み取り・解析</summary>
         <p class="field-hint" id="analysis-mode"></p>
@@ -147,6 +157,11 @@
         <label class="field">制作ジャンル<select name="category" id="editor-category"></select></label>
         <label class="field">使用ソフト<select name="software" id="editor-software"><option value="">未指定</option></select></label>
       </div>
+      <fieldset class="element-field">
+        <legend>要素</legend>
+        <label class="element-option"><input id="auto-elements" type="checkbox" checked>自動分類</label>
+        <div id="editor-elements" class="element-options"></div>
+      </fieldset>
       <label class="field">タグ<input name="tags" type="text" maxlength="1000" placeholder="例：光、カット割り、プラグイン名"></label>
       <div class="preset-tags" id="editor-tag-presets" aria-label="タグ候補"></div>
       <label class="field">メモ<textarea name="notes" rows="3" maxlength="5000" placeholder="気になった点や制作に活かしたいこと"></textarea></label>

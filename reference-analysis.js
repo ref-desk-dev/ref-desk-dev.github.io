@@ -31,7 +31,9 @@ const ReferenceAnalysis = (() => {
     ["illustration", "キャラクターデザイン", /character\s*design|キャラクター(デザイン|設定)|立ち絵/i, "外形、衣装、小物が人物の役割や性格をどう伝えるかを見る。"],
     ["illustration", "イラスト", /illustration|digital\s*painting|デジタルイラスト|イラスト/i, "線の強弱、塗りの境界、見せたい箇所への描き込みの集中を確認する。"],
     ["design", "グラフィックデザイン", /graphic\s*design|グラフィックデザイン|紙面デザイン|ロゴデザイン/i, "余白、情報の大きさ、揃え方を見て、読む順序を作っている手がかりを探す。"],
-    ["music", "音楽・効果音", /sound\s*design|sound\s*effect|効果音|\bBGM\b|作曲/i, "音の開始点・余韻・無音区間を、画面上の動きやカットと照らし合わせる。"]
+    ["music", "音楽・効果音", /sound\s*design|sound\s*effect|効果音|\bBGM\b|作曲/i, "音の開始点・余韻・無音区間を、画面上の動きやカットと照らし合わせる。"],
+    ["research", "論文・研究", /論文|学術|先行研究|研究(手法|方法|テーマ|結果|発表)|\b(?:thesis|dissertation|literature review|research paper)\b/i, "研究の問い、検証方法、結果と限界を整理し、自分のテーマに活かせる箇所を確認する。"],
+    ["career", "就活", /就活|就職活動|新卒採用|企業研究|自己分析|職務経歴書|エントリーシート|面接|\b(?:job search|job interview|job application|cover letter)\b/i, "応募先が重視する経験やスキルを確認し、作品や制作工程で示せる具体例を探す。"]
   ];
 
   function cleanTranscript(value) {
@@ -39,6 +41,27 @@ const ReferenceAnalysis = (() => {
       .filter(line => !/^\s*(WEBVTT\b|Kind:|Language:)/i.test(line) && !/-->/.test(line) && !/^\s*\d+\s*$/.test(line))
       .map(line => line.replace(/<\/?(?:c[.\w-]*|v\b[^>]*|i|b|u|lang\b[^>]*|\d[\d:.]*)>/gi, "").trim())
       .filter(Boolean).filter((line, index, lines) => line !== lines[index - 1]).join("\n").slice(0, 15000);
+  }
+
+  const elementTypes = {
+    illustration: { label: "イラスト", pattern: /イラスト(?!レーター)|立ち絵|線画|クロッキー|絵コンテ|\billustrations?\b|digital[ -]painting|concept[ -]art/i },
+    cg: { label: "CG", pattern: /\b(?:3d(?:cg)?|cg|cgi)\b|モデリング|レンダリング|トポロジー|\b(?:rendering|topology|wireframe)\b/i },
+    photo: { label: "写真", pattern: /写真|フォトグラフィー|\bphotos?\b|\bphotograph(?:s|y)?\b/i, file: /\.(?:dng|cr2|cr3|nef|arw|raf)$/i },
+    document: { label: "資料", pattern: /資料|図解|手順書|マニュアル|チュートリアル|論文|\b(?:pdf|manual|tutorial|documentation|guide)\b/i, file: /\.(?:pdf|docx?|pptx?|xlsx?)$/i },
+    topic: { label: "トピック", pattern: /トピック|話題|ニュース|議論|考察|新機能|アップデート|\b(?:news|discussion|announcement|changelog)\b/i },
+    video: { label: "映像", pattern: /映像|動画|アニメーション|モーショングラフィックス|\b(?:videos?|animation|motion graphics)\b/i, file: /\.(?:mp4|mov|webm|mkv)$/i },
+    audio: { label: "音声・音楽", pattern: /音声|音楽|効果音|\b(?:music|audio|sound effects?|BGM)\b/i, file: /\.(?:mp3|wav|flac|m4a|ogg)$/i }
+  };
+
+  function classifyElements({ title, tags, notes, summary, category, software: app, source, path } = {}) {
+    const meaningfulTitle = /^(?:X|YouTube|Pinterest)の資料$/.test(title) ? "" : title;
+    const text = [meaningfulTitle, Array.isArray(tags) ? tags.join(" ") : tags, notes, summary].join(" ");
+    const hints = { animation: "video", music: "audio", illustration: "illustration", cg: "cg" };
+    const appHints = { maya: "cg", blender: "cg", procreate: "illustration", ae: "video", flstudio: "audio" };
+    return Object.entries(elementTypes)
+      .filter(([key, type]) => hints[category] === key || appHints[app] === key ||
+        (source === "youtube" && key === "video") || type.pattern.test(text) || (path && type.file?.test(path)))
+      .map(([key]) => key);
   }
 
   function analyze({ title = "", description = "", body = "", supplied = "", scope = "" }) {
@@ -75,6 +98,7 @@ const ReferenceAnalysis = (() => {
     return {
       category,
       software: detectedSoftware?.[0] || "",
+      elements: classifyElements({ title, summary: text, category, software: detectedSoftware?.[0] }),
       tags: [...detectedExtensions, ...ranked.map(({ topic }) => topic[1])].slice(0, 8),
       summary,
       guidance,
@@ -82,5 +106,5 @@ const ReferenceAnalysis = (() => {
     };
   }
 
-  return { analyze, cleanTranscript };
+  return { analyze, cleanTranscript, classifyElements, elementTypes };
 })();

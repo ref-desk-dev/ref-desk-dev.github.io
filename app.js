@@ -13,6 +13,8 @@ const categories = {
   illustration: { label: "イラスト", color: "#f1a9c9" },
   design: { label: "デザイン", color: "#eac477" },
   music: { label: "音楽・効果音", color: "#93ddc6" },
+  research: { label: "論文・研究", color: "#98d7d9" },
+  career: { label: "就活", color: "#eaa58d" },
   unsorted: { label: "未分類", color: "#acaec2" }
 };
 const softwareOptions = {
@@ -24,6 +26,8 @@ const softwareOptions = {
   flstudio: "FL Studio"
 };
 const extensionTags = ["プラグイン", "アドオン"];
+const { elementTypes, classifyElements } = ReferenceAnalysis;
+const elementSymbols = { illustration: "✎", cg: "◇", photo: "▣", document: "▤", topic: "#", video: "▶", audio: "♪" };
 
 const byId = id => document.getElementById(id);
 const form = byId("reference-form");
@@ -34,8 +38,9 @@ const sort = byId("sort");
 const softwareFilter = byId("software-filter");
 const cards = byId("cards");
 const dateFormat = new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium" });
-const view = { section: "all", source: null, tag: null, editorId: null, removeId: null };
+const view = { section: "all", source: null, element: null, tag: null, editorId: null, removeId: null };
 let references = [];
+let tagFilterReferences;
 let storageReadable = true;
 const analysisState = { controller: null, proposal: null, basis: "" };
 const serverReading = window.location.origin === "http://127.0.0.1:4319";
@@ -91,6 +96,7 @@ function youtubeId(link) {
 }
 
 function linkKey(entry) {
+  if (!entry.url) return "reference:" + entry.id;
   const link = new URL(entry.url);
   const video = youtubeId(link);
   if (video) return "youtube:" + video;
@@ -119,18 +125,22 @@ function makeId() {
 
 function normalizeReference(value) {
   if (!value || typeof value !== "object") throw new Error("資料の形式を確認してください。");
-  const link = parseLink(cleanText(value.url, 4096));
-  if (!link) throw new Error("http:// または https:// から始まるURLを入力してください。");
+  const url = cleanText(value.url, 4096);
+  const link = parseLink(url);
+  if (url && !link) throw new Error("http:// または https:// から始まるURLを入力してください。");
+  const title = cleanText(value.title, 160);
+  if (!link && !title) throw new Error("元のリンクがない場合は、タイトルを入力してください。");
   const thumbnail = cleanText(value.thumbnail, 4096);
   if (thumbnail && !parseLink(thumbnail)) throw new Error("サムネイルには http:// または https:// の画像URLを入力してください。");
   const tagValues = Array.isArray(value.tags) ? value.tags : splitTags(cleanText(value.tags, 1000));
-  const source = identifySource(link);
+  const source = link ? identifySource(link) : "other";
   const date = new Date(value.createdAt ?? Date.now());
-  return {
+  const autoElements = value.autoElements === true || !Array.isArray(value.elements);
+  const item = {
     id: cleanText(value.id, 100) || makeId(),
-    url: link.href,
+    url: link?.href ?? "",
     source,
-    title: cleanText(value.title, 160) || (source === "other" ? link.hostname : sources[source].label + "の資料"),
+    title: title || (source === "other" ? link.hostname : sources[source].label + "の資料"),
     category: Object.hasOwn(categories, value.category) ? value.category : "unsorted",
     software: Object.hasOwn(softwareOptions, value.software) ? value.software : "",
     tags: [...new Set(tagValues.map(tag => cleanText(tag, 48)).filter(Boolean))].slice(0, 20),
@@ -142,6 +152,11 @@ function normalizeReference(value) {
     favorite: value.favorite === true,
     createdAt: Number.isFinite(date.getTime()) ? date.toISOString() : new Date().toISOString()
   };
+  item.autoElements = autoElements;
+  item.elements = autoElements
+    ? classifyElements({ ...item, title, path: link?.pathname })
+    : Object.keys(elementTypes).filter(key => value.elements.includes(key));
+  return item;
 }
 
 function showStatus(message, error = false) {
@@ -210,7 +225,6 @@ function initializeFilters() {
     byId("editor-software").add(new Option(label, key));
   }
   for (const tag of extensionTags) {
-    byId("tag-filters").append(makeTagButton(tag));
     const preset = button("tag", "#" + tag);
     preset.dataset.tag = tag;
     preset.addEventListener("click", () => {
@@ -243,10 +257,30 @@ function initializeFilters() {
     });
     byId("source-filters").append(entry);
   }
+  for (const [key, { label }] of Object.entries(elementTypes)) {
+    const entry = button("source-filter");
+    entry.dataset.element = key;
+    const icon = element("span", "source-icon element-icon", elementSymbols[key]);
+    icon.setAttribute("aria-hidden", "true");
+    entry.append(icon, element("span", "", label), element("small"));
+    entry.addEventListener("click", () => {
+      view.element = view.element === key ? null : key;
+      render();
+    });
+    byId("element-filters").append(entry);
+    const choice = element("label", "element-option");
+    const input = element("input");
+    input.type = "checkbox";
+    input.name = "elements";
+    input.value = key;
+    choice.append(input, document.createTextNode(label));
+    byId("editor-elements").append(choice);
+  }
   for (const entry of document.querySelectorAll("[data-view]")) {
     entry.addEventListener("click", () => {
       view.section = entry.dataset.view;
       view.source = null;
+      view.element = null;
       view.tag = null;
       softwareFilter.value = "";
       search.value = "";
@@ -261,9 +295,11 @@ function matchingReferences() {
     if (view.section === "favorites" && !item.favorite) return false;
     if (Object.hasOwn(categories, view.section) && item.category !== view.section) return false;
     if (view.source && item.source !== view.source) return false;
+    if (view.element && !item.elements.includes(view.element)) return false;
     if (softwareFilter.value && item.software !== softwareFilter.value) return false;
     if (view.tag && !item.tags.includes(view.tag)) return false;
-    const text = [item.title, item.notes, item.summary, item.guidance, item.url, softwareOptions[item.software], ...item.tags].join(" ").toLocaleLowerCase();
+    const text = [item.title, item.notes, item.summary, item.guidance, item.url, softwareOptions[item.software],
+      ...item.elements.map(key => elementTypes[key].label), ...item.tags].join(" ").toLocaleLowerCase();
     return terms.every(term => text.includes(term));
   }).sort((left, right) => {
     if (sort.value === "title") return left.title.localeCompare(right.title, "ja");
@@ -280,8 +316,12 @@ function externalLink(url, label) {
   return link;
 }
 
-function makeTagButton(tag) {
-  const control = button("tag", "#" + tag);
+function makeTagButton(tag, count) {
+  const control = count === undefined ? button("tag", "#" + tag) : button("tag-filter");
+  if (count !== undefined) {
+    control.append(element("span", "", "#" + tag), element("small", "", count));
+    control.setAttribute("aria-label", "#" + tag + "、" + count + " 件");
+  }
   control.dataset.tag = tag;
   control.setAttribute("aria-pressed", String(view.tag === tag));
   control.addEventListener("click", () => {
@@ -291,6 +331,25 @@ function makeTagButton(tag) {
     if (insideCard) byId("collection-title").focus();
   });
   return control;
+}
+
+function renderTagFilters() {
+  const filters = byId("tag-filters");
+  if (tagFilterReferences !== references) {
+    tagFilterReferences = references;
+    const counts = new Map();
+    for (const item of references) {
+      for (const tag of item.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
+    if (view.tag && !counts.has(view.tag)) view.tag = null;
+    const entries = [...counts].sort(([tagA, countA], [tagB, countB]) => countB - countA || tagA.localeCompare(tagB, "ja"));
+    filters.replaceChildren(...entries.map(([tag, count]) => makeTagButton(tag, count)));
+    byId("tag-filters-empty").hidden = entries.length > 0;
+    filters.hidden = entries.length === 0;
+  }
+  for (const control of filters.children) {
+    control.setAttribute("aria-pressed", String(view.tag === control.dataset.tag));
+  }
 }
 
 function updateTagPresets() {
@@ -306,7 +365,7 @@ function card(item) {
   article.dataset.source = item.source;
   const cover = element("div", "card-cover");
   cover.append(sourceIcon(item.source));
-  const video = youtubeId(new URL(item.url));
+  const video = item.url && youtubeId(new URL(item.url));
   const thumbnail = item.thumbnail || (video ? "https://i.ytimg.com/vi/" + video + "/hqdefault.jpg" : "");
   if (thumbnail) {
     const image = element("img");
@@ -321,11 +380,14 @@ function card(item) {
   const meta = element("div", "card-meta");
   const date = element("time", "", dateFormat.format(new Date(item.createdAt)));
   date.dateTime = item.createdAt;
-  meta.append(element("span", "", sources[item.source].label), element("span", "", categories[item.category].label));
+  if (item.url) meta.append(element("span", "", sources[item.source].label));
+  for (const key of item.elements) meta.append(element("span", "element-badge", elementTypes[key].label));
+  if (item.category !== "unsorted" || !item.elements.length) meta.append(element("span", "", categories[item.category].label));
   if (item.software) meta.append(element("span", "", softwareOptions[item.software]));
   meta.append(date);
   const title = element("h3");
-  title.append(externalLink(item.url, item.title));
+  if (item.url) title.append(externalLink(item.url, item.title));
+  else title.textContent = item.title;
   body.append(meta, title);
   if (item.notes) body.append(element("p", "card-notes", item.notes));
   if (item.summary || item.guidance) {
@@ -338,7 +400,7 @@ function card(item) {
   }
   if (item.tags.length) {
     const tags = element("div", "tags");
-    tags.append(...item.tags.map(makeTagButton));
+    tags.append(...item.tags.map(tag => makeTagButton(tag)));
     body.append(tags);
   }
   const footer = element("footer", "card-footer");
@@ -359,15 +421,14 @@ function card(item) {
     removeDialog.showModal();
   });
   actions.append(favorite, edit, remove);
-  footer.append(externalLink(item.url, "元の投稿を見る"), actions);
+  if (item.url) footer.append(externalLink(item.url, "元の投稿を見る"));
+  footer.append(actions);
   article.append(cover, body, footer);
   return article;
 }
 
 function render() {
-  for (const control of byId("tag-filters").children) {
-    control.setAttribute("aria-pressed", String(view.tag === control.dataset.tag));
-  }
+  renderTagFilters();
   for (const entry of document.querySelectorAll("[data-view]")) {
     entry.setAttribute("aria-pressed", String(view.section === entry.dataset.view));
   }
@@ -376,12 +437,18 @@ function render() {
     entry.setAttribute("aria-pressed", String(view.source === source));
     entry.querySelector("small").textContent = references.filter(item => item.source === source).length;
   }
+  for (const entry of byId("element-filters").children) {
+    const key = entry.dataset.element;
+    entry.setAttribute("aria-pressed", String(view.element === key));
+    entry.querySelector("small").textContent = references.filter(item => item.elements.includes(key)).length;
+  }
   byId("all-count").textContent = references.length;
   byId("favorite-count").textContent = references.filter(item => item.favorite).length;
   const heading = byId("collection-title");
   heading.tabIndex = -1;
   const section = categories[view.section]?.label || (view.section === "favorites" ? "お気に入り" : "すべての資料");
-  heading.textContent = [section, view.source && sources[view.source].label, softwareOptions[softwareFilter.value], view.tag && "#" + view.tag].filter(Boolean).join(" / ");
+  heading.textContent = [section, view.source && sources[view.source].label, elementTypes[view.element]?.label,
+    softwareOptions[softwareFilter.value], view.tag && "#" + view.tag].filter(Boolean).join(" / ");
   const matches = matchingReferences();
   byId("result-count").textContent = matches.length + " 件";
   cards.replaceChildren(...matches.map(card));
@@ -392,7 +459,7 @@ function renderEmpty(count) {
   byId("empty-state").hidden = count > 0;
   if (count) return;
   const noReferences = references.length === 0;
-  const filtered = view.section !== "all" || view.source || view.tag || softwareFilter.value || search.value.trim();
+  const filtered = view.section !== "all" || view.source || view.element || view.tag || softwareFilter.value || search.value.trim();
   const reset = filtered && !noReferences;
   byId("empty-title").textContent = noReferences ? "まだ資料がありません" : "該当する資料がありません";
   byId("empty-copy").textContent = reset ? "絞り込み条件を変更すると、ほかの資料を表示できます。" : "気になった投稿や動画のURLを保存しましょう。";
@@ -405,6 +472,7 @@ function resetFilters() {
   softwareFilter.value = "";
   view.section = "all";
   view.source = null;
+  view.element = null;
   view.tag = null;
   search.value = "";
   render();
@@ -429,7 +497,23 @@ async function toggleFavorite(item) {
 
 function updateSourceHint() {
   const link = parseLink(form.elements.url.value.trim());
-  byId("source-hint").textContent = link ? "出典は「" + sources[identifySource(link)].label + "」です。" : "URLから出典を判別します。";
+  byId("source-hint").textContent = link ? "出典は「" + sources[identifySource(link)].label + "」です。" : "リンクがない場合は、タイトルを入力してください。";
+}
+
+function setEditorElements(elements) {
+  for (const input of byId("editor-elements").querySelectorAll("input")) {
+    input.checked = elements.includes(input.value);
+  }
+}
+
+function updateEditorElements() {
+  if (!byId("auto-elements").checked) return;
+  const fields = form.elements;
+  const link = parseLink(fields.url.value.trim());
+  setEditorElements(classifyElements({
+    title: fields.title.value, tags: fields.tags.value, notes: fields.notes.value, summary: fields.summary.value,
+    category: fields.category.value, software: fields.software.value, source: link && identifySource(link), path: link?.pathname
+  }));
 }
 
 function openEditor(item) {
@@ -449,6 +533,9 @@ function openEditor(item) {
     for (const field of ["url", "title", "notes", "thumbnail", "summary", "guidance"]) form.elements[field].value = item[field];
     form.elements.tags.value = item.tags.join(", ");
   }
+  byId("auto-elements").checked = item?.autoElements ?? true;
+  setEditorElements(item?.elements ?? []);
+  updateEditorElements();
   updateSourceHint();
   updateTagPresets();
   editor.showModal();
@@ -457,14 +544,17 @@ function openEditor(item) {
 async function submitReference(event) {
   event.preventDefault();
   const editingId = view.editorId;
-  const fields = Object.fromEntries(new FormData(form));
+  const data = new FormData(form);
+  const fields = Object.fromEntries(data);
+  fields.autoElements = byId("auto-elements").checked;
+  fields.elements = data.getAll("elements");
   const analysisBasis = fields.summary.trim() || fields.guidance.trim() ? analysisState.basis : "";
   try {
     const item = await updateReferences(current => {
       const previous = current.find(entry => entry.id === editingId);
       if (editingId && !previous) throw new Error("編集中の資料が見つかりません。");
       const item = normalizeReference({ ...previous, ...fields, analysisBasis });
-      if (current.some(entry => entry.id !== item.id && linkKey(entry) === linkKey(item))) {
+      if (item.url && current.some(entry => entry.id !== item.id && linkKey(entry) === linkKey(item))) {
         throw new Error("この投稿や動画はすでに登録されています。");
       }
       return {
@@ -582,6 +672,7 @@ async function runAnalysis() {
     analysisState.proposal = { ...proposal, title: data.title || "", thumbnail: data.thumbnail || "" };
     byId("proposal-classification").textContent =
       "ジャンル候補　" + categories[proposal.category].label +
+      "\n要素候補　" + (proposal.elements.map(key => elementTypes[key].label).join("、") || "なし") +
       "\nソフト候補　" + (softwareOptions[proposal.software] || "なし") +
       "\nタグ候補　" + (proposal.tags.join("、") || "なし");
     byId("proposal-summary").textContent = "要点　" + proposal.summary;
@@ -610,6 +701,16 @@ function applyAnalysis() {
   updateTagPresets();
   fields.summary.value = proposal.summary;
   fields.guidance.value = proposal.guidance;
+  if (byId("auto-elements").checked) {
+    updateEditorElements();
+    const inputs = Array.from(byId("editor-elements").querySelectorAll("input"));
+    const automatic = inputs.filter(input => input.checked).map(input => input.value);
+    const additions = proposal.elements.filter(key => !automatic.includes(key));
+    if (additions.length) {
+      setEditorElements([...automatic, ...additions]);
+      byId("auto-elements").checked = false;
+    }
+  }
   analysisState.basis = proposal.basis;
   byId("analysis-fields").open = true;
   byId("analysis-status").textContent = "編集欄に反映しました。内容を確認し、「保存する」を押してください。";
@@ -726,13 +827,14 @@ for (const control of document.querySelectorAll("[data-close]")) {
   control.addEventListener("click", () => byId(control.dataset.close).close());
 }
 removeDialog.addEventListener("close", deleteReference);
-search.addEventListener("input", () => {
-  view.tag = null;
-  render();
-});
+search.addEventListener("input", render);
 sort.addEventListener("change", render);
 softwareFilter.addEventListener("change", render);
 form.elements.tags.addEventListener("input", updateTagPresets);
+form.addEventListener("input", event => {
+  if (event.target.name === "elements") byId("auto-elements").checked = false;
+  updateEditorElements();
+});
 byId("export-button").addEventListener("click", exportReferences);
 byId("import-button").addEventListener("click", () => byId("import-file").click());
 byId("import-file").addEventListener("change", importReferences);
