@@ -40,9 +40,11 @@ let storageReadable = true;
 const analysisState = { controller: null, proposal: null, basis: "" };
 const serverReading = window.location.origin === "http://127.0.0.1:4319";
 const localFile = window.location.protocol === "file:";
-const pagesReaderOrigin = "https://kai051484moto-dev.github.io";
-const pagesReader = window.location.origin === pagesReaderOrigin && /^\/REF_DESK\/(?:index\.html)?$/.test(window.location.pathname);
-const readerOrigin = localFile ? "null" : pagesReaderOrigin;
+const { origin, pathname } = window.location;
+const pagesReader =
+  (origin === "https://ref-desk-dev.github.io" && /^\/(?:index\.html)?$/.test(pathname)) ||
+  (origin === "https://kai051484moto-dev.github.io" && /^\/REF_DESK\/(?:index\.html)?$/.test(pathname));
+const readerOrigin = localFile ? "null" : origin;
 let extensionReady = false;
 let readerRequestNumber = 0;
 
