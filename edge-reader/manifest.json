@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "REF DESK 公開資料リーダー",
   "description": "REF DESKのローカルページで公開資料の文章を読み取ります。",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "background": { "service_worker": "worker.js" },
   "host_permissions": [
     "https://www.youtube.com/*",
@@ -25,7 +25,8 @@
     "matches": [
       "file:///C:/AI_development/reference/index.html*",
       "file:///c:/AI_development/reference/index.html*",
-      "https://kai051484moto-dev.github.io/REF_DESK/*"
+      "https://kai051484moto-dev.github.io/REF_DESK/*",
+      "https://ref-desk-dev.github.io/*"
     ],
     "js": ["bridge.js"],
     "run_at": "document_start"

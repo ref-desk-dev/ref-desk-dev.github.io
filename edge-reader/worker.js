@@ -5,8 +5,9 @@ importScripts("read-public.js");
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   const senderUrl = sender.url || "";
   const localPage = /^file:\/\/\/c:\/ai_development\/reference\/index\.html(?:[?#]|$)/i.test(senderUrl);
-  const pagesSite = /^https:\/\/kai051484moto-dev\.github\.io\/REF_DESK\/(?:index\.html)?(?:[?#]|$)/.test(senderUrl);
-  if (sender.frameId !== 0 || !(localPage || pagesSite)) return;
+  const oldPagesSite = /^https:\/\/kai051484moto-dev\.github\.io\/REF_DESK\/(?:index\.html)?(?:[?#]|$)/.test(senderUrl);
+  const newPagesSite = /^https:\/\/ref-desk-dev\.github\.io\/(?:index\.html)?(?:[?#]|$)/.test(senderUrl);
+  if (sender.frameId !== 0 || !(localPage || oldPagesSite || newPagesSite)) return;
   if (message?.action === "ping") {
     reply({ connected: true });
     return;
