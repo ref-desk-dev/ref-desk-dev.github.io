@@ -36,6 +36,14 @@ h1, h2, h3, p { margin: 0; }
 .nav-button small { margin-left: auto; font-size: .8125rem; }
 .category-dot::before { content: ""; display: block; width: 7px; height: 7px; margin: auto; background: var(--dot); border-radius: 50%; }
 .backup { margin-top: auto; padding-top: 25px; border-top: 1px solid #353647; }
+.auto-import { width: 100%; margin-top: 8px; padding: 8px; border: 1px solid #3a3d50; border-radius: 8px; font-size: .875rem; }
+.auto-import summary { cursor: pointer; padding: 2px; }
+.auto-import p { margin: 7px 0; color: #cbcadd; overflow-wrap: anywhere; }
+.auto-import code { font-size: .8125rem; }
+.auto-import .nav-button { min-height: 36px; }
+.auto-import .nav-button:disabled { cursor: wait; opacity: .6; }
+#auto-import-status:empty { display: none; }
+#auto-import-status.error { color: #ffb1b6; }
 .navigation { padding-bottom: 24px; }
 
 .topbar { min-height: 72px; background: var(--panel); border-bottom: 1px solid var(--line); padding: 12px clamp(20px, 4vw, 56px); display: flex; align-items: center; justify-content: space-between; gap: 12px; }

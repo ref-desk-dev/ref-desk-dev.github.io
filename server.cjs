@@ -13,6 +13,7 @@ const assets = new Map([
   ["/index.html", ["index.html", "text/html"]],
   ["/style.css", ["style.css", "text/css"]],
   ["/app.js", ["app.js", "text/javascript"]],
+  ["/auto-import.js", ["auto-import.js", "text/javascript"]],
   ["/reference-analysis.js", ["reference-analysis.js", "text/javascript"]]
 ]);
 const { publicUrl, extractPage, readReference } = require("./edge-reader/read-public.js");

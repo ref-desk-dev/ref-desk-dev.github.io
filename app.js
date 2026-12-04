@@ -151,15 +151,19 @@ function showStatus(message, error = false) {
   status.hidden = !message;
 }
 
+function readStoredReferences() {
+  const saved = localStorage.getItem(STORAGE_KEY);
+  if (saved === null) return [];
+  const data = JSON.parse(saved);
+  if (!Array.isArray(data)) throw new TypeError("Invalid reference data");
+  const items = data.map(normalizeReference);
+  if (new Set(items.map(item => item.id)).size !== items.length) throw new TypeError("Duplicate reference IDs");
+  return items;
+}
+
 function loadReferences() {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved !== null) {
-      const data = JSON.parse(saved);
-      if (!Array.isArray(data)) throw new TypeError("Invalid reference data");
-      references = data.map(normalizeReference);
-      if (new Set(references.map(item => item.id)).size !== references.length) throw new TypeError("Duplicate reference IDs");
-    }
+    references = readStoredReferences();
   } catch {
     references = [];
     storageReadable = false;
@@ -175,6 +179,23 @@ function saveReferences(next) {
     throw new Error("資料を保存できませんでした。ブラウザーの保存設定や空き容量を確認してください。");
   }
   references = next;
+}
+
+function updateReferences(change) {
+  const write = () => {
+    let current;
+    try {
+      if (!storageReadable) throw new Error();
+      current = readStoredReferences();
+    } catch {
+      throw new Error("保存済みの資料を読み取れないため、変更を中断しました。");
+    }
+    const { next, result } = change(current);
+    if (next === current) references = current;
+    else saveReferences(next);
+    return result;
+  };
+  return navigator.locks ? navigator.locks.request(STORAGE_KEY, write) : Promise.resolve().then(write);
 }
 
 function sourceIcon(source) {
@@ -394,9 +415,11 @@ function focusCard(id, action) {
   (match?.querySelector('[data-action="' + action + '"]') ?? byId("collection-title")).focus();
 }
 
-function toggleFavorite(item) {
+async function toggleFavorite(item) {
   try {
-    saveReferences(references.map(entry => entry.id === item.id ? { ...entry, favorite: !entry.favorite } : entry));
+    await updateReferences(current => ({
+      next: current.map(entry => entry.id === item.id ? { ...entry, favorite: !entry.favorite } : entry)
+    }));
     render();
     focusCard(item.id, "favorite");
   } catch (error) {
@@ -431,24 +454,28 @@ function openEditor(item) {
   editor.showModal();
 }
 
-function submitReference(event) {
+async function submitReference(event) {
   event.preventDefault();
-  const previous = references.find(item => item.id === view.editorId);
+  const editingId = view.editorId;
   const fields = Object.fromEntries(new FormData(form));
+  const analysisBasis = fields.summary.trim() || fields.guidance.trim() ? analysisState.basis : "";
   try {
-    const item = normalizeReference({
-      ...previous,
-      ...fields,
-      analysisBasis: fields.summary.trim() || fields.guidance.trim() ? analysisState.basis : ""
+    const item = await updateReferences(current => {
+      const previous = current.find(entry => entry.id === editingId);
+      if (editingId && !previous) throw new Error("編集中の資料が見つかりません。");
+      const item = normalizeReference({ ...previous, ...fields, analysisBasis });
+      if (current.some(entry => entry.id !== item.id && linkKey(entry) === linkKey(item))) {
+        throw new Error("この投稿や動画はすでに登録されています。");
+      }
+      return {
+        next: previous ? current.map(entry => entry.id === item.id ? item : entry) : [item, ...current],
+        result: item
+      };
     });
-    if (references.some(entry => entry.id !== item.id && linkKey(entry) === linkKey(item))) {
-      throw new Error("この投稿や動画はすでに登録されています。");
-    }
-    saveReferences(previous ? references.map(entry => entry.id === item.id ? item : entry) : [item, ...references]);
     editor.close();
-    if (previous) render();
+    if (editingId) render();
     else resetFilters();
-    showStatus(previous ? "資料を更新しました。" : "資料を追加しました。");
+    showStatus(editingId ? "資料を更新しました。" : "資料を追加しました。");
     focusCard(item.id, "edit");
   } catch (error) {
     const message = byId("form-error");
@@ -588,12 +615,12 @@ function applyAnalysis() {
   byId("analysis-status").textContent = "編集欄に反映しました。内容を確認し、「保存する」を押してください。";
 }
 
-function deleteReference() {
+async function deleteReference() {
   const id = view.removeId;
   view.removeId = null;
   if (removeDialog.returnValue !== "remove") return;
   try {
-    saveReferences(references.filter(item => item.id !== id));
+    await updateReferences(current => ({ next: current.filter(item => item.id !== id) }));
     render();
     showStatus("資料を削除しました。");
     byId("collection-title").focus();
@@ -624,33 +651,52 @@ async function importReferences(event) {
   event.target.value = "";
   if (!file) return;
   try {
-    let data;
+    const result = await mergeBackupText(await file.text());
+    resetFilters();
+    showStatus(importResultMessage(result));
+  } catch (error) {
+    showStatus(error.message, true);
+  }
+}
+
+async function mergeBackupText(text) {
+  let data;
+  try {
+    data = JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch {
+    throw new Error("JSONの構文が正しくありません。");
+  }
+  if (data?.version !== 1 || !Array.isArray(data.references)) {
+    throw new Error("バックアップ形式が違います。REF DESK の version 1 のJSONを使ってください。");
+  }
+  const imported = data.references.map((entry, index) => {
     try {
-      data = JSON.parse(await file.text());
-    } catch {
-      throw new Error("JSONファイルの内容を読み取れませんでした。");
+      return normalizeReference(entry);
+    } catch (error) {
+      throw new Error((index + 1) + "件目の資料を読み込めません。 " + error.message);
     }
-    if (data?.version !== 1 || !Array.isArray(data.references)) {
-      throw new Error("REF DESKで書き出したJSONファイルを選択してください。");
-    }
-    const imported = data.references.map(normalizeReference);
-    const known = new Set(references.map(linkKey));
-    const ids = new Set(references.map(item => item.id));
+  });
+  return updateReferences(current => {
+    const known = new Set(current.map(linkKey));
+    const ids = new Set(current.map(item => item.id));
     const additions = [];
     for (const item of imported) {
       const key = linkKey(item);
       if (known.has(key)) continue;
-      if (ids.has(item.id)) item.id = makeId();
+      while (ids.has(item.id)) item.id = makeId();
       known.add(key);
       ids.add(item.id);
       additions.push(item);
     }
-    if (additions.length) saveReferences([...additions, ...references]);
-    resetFilters();
-    showStatus(additions.length + " 件を読み込みました。重複 " + (imported.length - additions.length) + " 件。");
-  } catch (error) {
-    showStatus(error.message, true);
-  }
+    return {
+      next: additions.length ? [...additions, ...current] : current,
+      result: { added: additions.length, skipped: imported.length - additions.length }
+    };
+  });
+}
+
+function importResultMessage({ added, skipped }) {
+  return added + " 件を読み込みました。重複 " + skipped + " 件。";
 }
 
 window.addEventListener("storage", event => {

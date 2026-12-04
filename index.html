@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="style.css">
   <script src="reference-analysis.js" defer></script>
   <script src="app.js" defer></script>
+  <script src="auto-import.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">メインコンテンツへ</a>
@@ -26,6 +27,14 @@
       <button type="button" class="nav-button" id="export-button"><span aria-hidden="true">↓</span>書き出し</button>
       <button type="button" class="nav-button" id="import-button"><span aria-hidden="true">↑</span>読み込み</button>
       <input id="import-file" type="file" accept=".json,application/json" hidden>
+      <details class="auto-import" id="auto-import">
+        <summary>自動取り込み</summary>
+        <p>指定フォルダーの <code>ref-desk-backup.json</code> を、ページを開いたときに追加します。</p>
+        <button type="button" class="nav-button" id="auto-import-connect">取り込みフォルダーを設定</button>
+        <button type="button" class="nav-button" id="auto-import-now" hidden>今すぐ取り込む</button>
+        <button type="button" class="nav-button" id="auto-import-disconnect" hidden>フォルダー連携を解除</button>
+        <p id="auto-import-status" role="status"></p>
+      </details>
     </div>
   </aside>
 
